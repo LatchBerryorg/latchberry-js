@@ -1,4 +1,4 @@
-/*! @latchberry/sdk v1.0.0 | MIT License | https://latchberry.vercel.app */
+/*! @latchberry/sdk v1.0.1 | MIT License | https://latchberry.vercel.app */
 (function () {
 'use strict';
 // Latchberry licensing SDK for JavaScript / TypeScript.
@@ -6,8 +6,11 @@
 // browsers, Deno and Bun. This single source file is the ES module build;
 // scripts/build.mjs derives dist/index.cjs and the browser builds from it.
 
-const VERSION = '1.0.0';
-const DEFAULT_API_BASE = 'https://latchberry.vercel.app/v1';
+const VERSION = '1.0.1';
+/** Default client endpoint: the Cloudflare edge. */
+const DEFAULT_API_BASE = 'https://latchberry-edge.latchberry.workers.dev/v1';
+/** The origin API (Vercel): client fallback and the admin default. */
+const ORIGIN_API_BASE = 'https://latchberry.vercel.app/v1';
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 const SPKI_ED25519_PREFIX = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
 
@@ -359,6 +362,34 @@ async function httpRequest(method, url, body, headers, timeoutMs) {
   return { status: res.status, text };
 }
 
+// Primary first; on a network error, timeout, 429 or 5xx repeat the same request once against
+// the fallback base (if any). Any other answer is final.
+async function requestWithFallback(primary, fallback, method, path, body, headers, timeoutMs) {
+  const bases = fallback ? [primary, fallback] : [primary];
+  for (let i = 0; ; i++) {
+    const last = i === bases.length - 1;
+    try {
+      const r = await httpRequest(method, bases[i] + path, body, headers, timeoutMs);
+      if (!last && (r.status === 429 || r.status >= 500)) continue;
+      return r;
+    } catch (e) {
+      if (!last && e instanceof LatchberryError && e.code === 'NETWORK_ERROR') continue;
+      throw e;
+    }
+  }
+}
+
+function resolveBases(o) {
+  const strip = (b) => String(b).replace(/\/+$/, '');
+  const custom = o.apiBase !== undefined && o.apiBase !== null && o.apiBase !== '';
+  const apiBase = custom ? strip(o.apiBase) : DEFAULT_API_BASE;
+  let fallback;
+  if (o.fallbackApiBase !== undefined) fallback = o.fallbackApiBase ? strip(o.fallbackApiBase) : null; // explicit wins; ''/null = off
+  else fallback = custom ? null : ORIGIN_API_BASE;
+  if (fallback === apiBase) fallback = null;
+  return { apiBase, fallbackApiBase: fallback };
+}
+
 function parseOrThrow(status, text) {
   let parsed = null;
   try { parsed = text ? JSON.parse(text) : null; } catch (_) { parsed = undefined; }
@@ -451,7 +482,9 @@ class Latchberry {
     if (!o.product) throw new TypeError('product is required');
     this.product = o.product;
     this.publicKey = decodePublicKey(o.publicKey);
-    this.apiBase = String(o.apiBase || DEFAULT_API_BASE).replace(/\/+$/, '');
+    const bases = resolveBases(o);
+    this.apiBase = bases.apiBase;
+    this.fallbackApiBase = bases.fallbackApiBase; // null = no fallback
     this.timeout = o.timeout || 10000;
     this.publishableKey = o.publishableKey || null;
     this.version = o.version || null;
@@ -482,7 +515,7 @@ class Latchberry {
     for (const [k, v] of Object.entries(body)) if (v !== undefined && v !== null) req[k] = v;
     if (fp) req.fingerprint = fp;
     const headers = this.publishableKey ? { Authorization: `Bearer ${this.publishableKey}` } : {};
-    const { status, text } = await httpRequest('POST', `${this.apiBase}/client/${action}`, req, headers, this.timeout);
+    const { status, text } = await requestWithFallback(this.apiBase, this.fallbackApiBase, 'POST', `/client/${action}`, req, headers, this.timeout);
     if (status !== 200) { parseOrThrow(status, text); throw new LatchberryError('BAD_RESPONSE', `Unexpected HTTP ${status}.`, { status }); }
     const p = await verifyEnvelope(text, this.publicKey, this.product, { nonce, fingerprint: fp, now: this.now() });
     return new Result(p, { envelope: stripData(text) });
@@ -672,15 +705,15 @@ class Latchberry {
 
   /** GET /client/ping */
   async ping() {
-    const { status, text } = await httpRequest('GET', `${this.apiBase}/client/ping`, null, {}, this.timeout);
+    const { status, text } = await requestWithFallback(this.apiBase, this.fallbackApiBase, 'GET', '/client/ping', null, {}, this.timeout);
     return parseOrThrow(status, text);
   }
 
   /** Fetch a product's public key (tooling helper; pin the key in your app instead). */
   static async fetchPublicKey(product, opts) {
     const o = opts || {};
-    const base = String(o.apiBase || DEFAULT_API_BASE).replace(/\/+$/, '');
-    const { status, text } = await httpRequest('GET', `${base}/client/products/${encodeURIComponent(product)}/public-key`, null, {}, o.timeout || 10000);
+    const b = resolveBases(o);
+    const { status, text } = await requestWithFallback(b.apiBase, b.fallbackApiBase, 'GET', `/client/products/${encodeURIComponent(product)}/public-key`, null, {}, o.timeout || 10000);
     return String((parseOrThrow(status, text) || {}).public_key);
   }
 }
@@ -705,7 +738,7 @@ class LatchberryAdmin {
     const o = opts || {};
     if (!o.secretKey || String(o.secretKey).includes('_pk_')) throw new TypeError('LatchberryAdmin needs a secret key (lb_live_sk_... or lb_test_sk_...)');
     this.secretKey = o.secretKey;
-    this.apiBase = String(o.apiBase || DEFAULT_API_BASE).replace(/\/+$/, '');
+    this.apiBase = String(o.apiBase || ORIGIN_API_BASE).replace(/\/+$/, ''); // admin: origin only, no fallback
     this.timeout = o.timeout || 30000;
     const r = (m, p, b, q) => this.request(m, p, b, q);
     const list = (p, q) => this.requestList(p, q);
@@ -850,6 +883,7 @@ const _internal = { ed25519VerifyPure, sha512Pure, b64decode, parseTime };
   Latchberry.verifyEnvelope = verifyEnvelope;
   Latchberry.cryptoBackend = cryptoBackend;
   Latchberry.DEFAULT_API_BASE = DEFAULT_API_BASE;
+  Latchberry.ORIGIN_API_BASE = ORIGIN_API_BASE;
   Latchberry.VERSION = VERSION;
   Latchberry._internal = _internal;
   Latchberry.Latchberry = Latchberry;

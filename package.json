@@ -1,10 +1,12 @@
 {
   "name": "@latchberry/sdk",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Latchberry software licensing SDK: activate, validate and verify Ed25519-signed licenses in Node, Electron, browsers, Deno and Bun. Zero dependencies.",
   "license": "MIT",
   "author": "Latchberry",
   "homepage": "https://latchberry.vercel.app/docs",
+  "repository": { "type": "git", "url": "git+https://github.com/LatchBerryorg/latchberry-js.git" },
+  "bugs": { "url": "https://github.com/LatchBerryorg/latchberry-js/issues" },
   "keywords": ["licensing", "license-key", "drm", "ed25519", "electron", "activation", "latchberry"],
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
@@ -24,7 +26,7 @@
   "engines": { "node": ">=18" },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node scripts/build.mjs && node test/vectors.mjs && node test/vectors.cjs && node test/browser.mjs && node test/flow.mjs && node test/flow.mjs dist/index.cjs",
+    "test": "node scripts/build.mjs && node test/vectors.mjs && node test/vectors.cjs && node test/browser.mjs && node test/flow.mjs && node test/flow.mjs dist/index.cjs && node test/fallback.mjs && node test/fallback.mjs dist/index.cjs",
     "prepack": "node scripts/build.mjs"
   }
 }

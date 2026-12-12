@@ -2,7 +2,7 @@
 // Signs envelopes with the test-vector seed (bytes 1..32), so the vector public key verifies them.
 //   node test/mock-server.mjs [--port 0]     -> prints "LISTENING <port>"
 // Secret key: lb_test_sk_mock. Seeded product prod_TEST01, policy pol_TEST01 (2 seats, fingerprint required).
-// Control: POST /__control { mode: "normal" | "badsig" | "replay" | "down" } changes behaviour.
+// Control: POST /__control { mode: "normal" | "badsig" | "replay" | "down" | "ratelimit" | "notfound" | "badreq", hits?: 0 } changes behaviour.
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -76,6 +76,9 @@ export function startMockServer(port = 0) {
       if (path === '/__state') return send(200, { hits: state.hits, mode: state.mode });
       state.hits++;
       if (state.mode === 'down') return err(503, 'server_error', 'Maintenance.');
+      if (state.mode === 'ratelimit') return err(429, 'rate_limited', 'Slow down.');
+      if (state.mode === 'notfound') return err(404, 'not_found', 'Gone.');
+      if (state.mode === 'badreq') return err(400, 'invalid_request', 'Bad request.');
 
       // client endpoints
       if (path === '/client/ping') return send(200, { ok: true, time: iso(Date.now()) });

@@ -15,10 +15,10 @@ license files, and manage licenses from your backend.
 Today, install straight from our site:
 
 ```bash
-npm install https://latchberry.vercel.app/sdk/js/latchberry-sdk-1.0.0.tgz
+npm install https://latchberry.vercel.app/sdk/js/latchberry-sdk-1.0.1.tgz
 ```
 
-From npm (**coming soon**):
+From [npm](https://www.npmjs.com/package/@latchberry/sdk):
 
 ```bash
 npm install @latchberry/sdk
@@ -193,6 +193,25 @@ License states are **not** thrown: they come back as `valid: false` with a `code
 `NOT_FOUND`, `EXPIRED`, `SUSPENDED`, `REVOKED`, `NOT_ACTIVATED`, `TOO_MANY_MACHINES`,
 `VERSION_BLOCKED`, `COOLDOWN`, `FLOATING_FULL` or `LEASE_EXPIRED`.
 
+## Endpoints and fallback
+
+The client talks to the Cloudflare edge by default: `https://latchberry-edge.latchberry.workers.dev/v1`
+(`DEFAULT_API_BASE`). If a call to the edge fails with a network error, a timeout, HTTP 429 or any 5xx,
+the SDK repeats the same request once against the origin, `https://latchberry.vercel.app/v1`
+(`ORIGIN_API_BASE`). Only if that also fails does it fall back to the cached signed lease. Other answers
+(2xx, 4xx except 429) are final and never retried. Both endpoints sign with the same product key, so the
+pinned public key verifies either answer. Worst case before the lease is used: 2 x `timeout`.
+
+```js
+new Latchberry({ product, publicKey });                                   // edge, then origin
+new Latchberry({ product, publicKey, fallbackApiBase: null });            // edge only, no fallback
+new Latchberry({ product, publicKey, apiBase: 'https://latchberry.vercel.app/v1' }); // origin only
+new Latchberry({ product, publicKey, apiBase: 'https://a.example/v1', fallbackApiBase: 'https://b.example/v1' });
+```
+
+Setting `apiBase` turns the automatic fallback off unless you also set `fallbackApiBase`.
+`fallbackApiBase: null` (or `''`) disables it. `LatchberryAdmin` always uses the origin and never falls back.
+
 ## Fingerprints
 
 `fingerprint()` = `sha256hex(productId + ":" + machineId.toLowerCase())`, where the machine id is
@@ -202,14 +221,25 @@ the Windows `MachineGuid` (`reg query`), macOS `IOPlatformUUID` (`ioreg`) or Lin
 ## Tests
 
 ```bash
-npm test                    # builds, then: vectors (ESM + CJS), browser build in a sandbox, flow vs mock API
+npm test                    # builds, then: vectors (ESM + CJS), browser build in a sandbox, flow vs mock API,
+                            # edge -> origin fallback vs two mock APIs
 node test/mock-server.mjs   # the local mock API on its own
 ```
 
 ## Notes
 
-- Default API base: `https://latchberry.vercel.app/v1` (`apiBase` to change). Timeout 10 s (`timeout`, ms).
+- Default API base: `https://latchberry-edge.latchberry.workers.dev/v1` with fallback to
+  `https://latchberry.vercel.app/v1` (see above). Admin default: `https://latchberry.vercel.app/v1`. Timeout 10 s per attempt (`timeout`, ms).
 - `dist/index.cjs` and the browser builds are generated from `src/index.mjs` by `scripts/build.mjs`
   (no bundler). `latchberry.min.js` is whitespace/comment-stripped, not mangled.
 
 MIT License.
+
+## Changelog
+
+- 1.0.1: Default endpoint is the Cloudflare edge; on 429/5xx/timeout/network error the SDK retries once against the origin before using the cached lease. New `fallbackApiBase` option.
+- 1.0.0: First release.
+
+## Source
+
+https://github.com/LatchBerryorg/latchberry-js

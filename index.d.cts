@@ -1,7 +1,10 @@
-// Type definitions for @latchberry/sdk 1.0.0
+// Type definitions for @latchberry/sdk 1.0.1
 
 export declare const VERSION: string;
+/** Default client endpoint (Cloudflare edge): https://latchberry-edge.latchberry.workers.dev/v1 */
 export declare const DEFAULT_API_BASE: string;
+/** Origin API (Vercel): https://latchberry.vercel.app/v1. Client fallback and admin default. */
+export declare const ORIGIN_API_BASE: string;
 
 /** Codes returned by the server or produced by the SDK. */
 export type LicenseCode =
@@ -106,8 +109,14 @@ export interface LatchberryOptions {
   product: string;
   /** Product Ed25519 public key (44-char base64 from the dashboard). Pinned. */
   publicKey: string | Uint8Array;
-  /** Default https://latchberry.vercel.app/v1 */
+  /** Default https://latchberry-edge.latchberry.workers.dev/v1 (edge). Setting it disables the automatic fallback. */
   apiBase?: string;
+  /**
+   * Retried once when the primary fails with a network error, timeout, 429 or 5xx.
+   * Default: https://latchberry.vercel.app/v1 when apiBase is not set, none when it is.
+   * '' or null turns the fallback off.
+   */
+  fallbackApiBase?: string | null;
   /** Node/Electron: lease cache folder. Default: per-user cache dir. false = memory only. */
   cacheDir?: string | false;
   /** Browser: persist the lease cache here (e.g. localStorage). Default: memory. */
@@ -134,6 +143,8 @@ export declare class Latchberry {
   constructor(options: LatchberryOptions);
   readonly product: string;
   readonly apiBase: string;
+  /** null when there is no fallback. */
+  readonly fallbackApiBase: string | null;
   now(): Date;
   /** sha256 hex of the machine id salted with the product id (Node / Electron main only). */
   fingerprint(): Promise<string>;
@@ -147,7 +158,7 @@ export declare class Latchberry {
   cached(key: string, fingerprint?: string): Promise<Result[]>;
   clearCache(key: string): Promise<void>;
   ping(): Promise<{ ok: boolean; time: string }>;
-  static fetchPublicKey(product: string, options?: { apiBase?: string; timeout?: number }): Promise<string>;
+  static fetchPublicKey(product: string, options?: { apiBase?: string; fallbackApiBase?: string | null; timeout?: number }): Promise<string>;
 }
 
 export interface Page<T> { data: T[]; nextCursor: string | null }
