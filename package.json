@@ -1,0 +1,30 @@
+{
+  "name": "@latchberry/sdk",
+  "version": "1.0.0",
+  "description": "Latchberry software licensing SDK: activate, validate and verify Ed25519-signed licenses in Node, Electron, browsers, Deno and Bun. Zero dependencies.",
+  "license": "MIT",
+  "author": "Latchberry",
+  "homepage": "https://latchberry.vercel.app/docs",
+  "keywords": ["licensing", "license-key", "drm", "ed25519", "electron", "activation", "latchberry"],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "types": "./index.d.ts",
+  "browser": "./dist/latchberry.js",
+  "unpkg": "./dist/latchberry.min.js",
+  "exports": {
+    ".": {
+      "import": { "types": "./index.d.ts", "default": "./dist/index.mjs" },
+      "require": { "types": "./index.d.cts", "default": "./dist/index.cjs" }
+    },
+    "./browser": "./dist/latchberry.min.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "index.d.ts", "index.d.cts", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/build.mjs && node test/vectors.mjs && node test/vectors.cjs && node test/browser.mjs && node test/flow.mjs && node test/flow.mjs dist/index.cjs",
+    "prepack": "node scripts/build.mjs"
+  }
+}
